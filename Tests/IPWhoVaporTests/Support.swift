@@ -28,6 +28,15 @@ final class FakeAPI: IPWhoTransport {
 
     private let recorded = NIOLockedValueBox<[(url: String, headers: [String: String])]>([])
     private let answer: Answer
+    private let closed = NIOLockedValueBox(false)
+
+    var isShutDown: Bool {
+        closed.withLockedValue { $0 }
+    }
+
+    func shutdown() async throws {
+        closed.withLockedValue { $0 = true }
+    }
 
     init(_ answer: @escaping Answer = { _, _ in germanyReply() }) {
         self.answer = answer

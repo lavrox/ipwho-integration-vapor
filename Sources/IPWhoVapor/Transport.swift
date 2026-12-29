@@ -20,7 +20,8 @@ public struct IPWhoResponse: Sendable {
 /// task when it is over.
 public protocol IPWhoTransport: Sendable {
     func get(url: String, headers: [String: String]) async throws -> IPWhoResponse
-    /// Called when the application shuts down.
+    /// Called once the application has shut down, with either `shutdown()` or
+    /// `asyncShutdown()`, and if the middleware could not be set up.
     func shutdown() async throws
 }
 
@@ -31,7 +32,7 @@ extension IPWhoTransport {
 /// The default transport: an AsyncHTTPClient of its own, so your application's client
 /// and its configuration are not touched.
 public struct IPWhoHTTPClientTransport: IPWhoTransport {
-    let client: HTTPClient
+    private let owned: OwnedClient
 
     /// - Parameter configure: change the client's configuration, for example to set a
     ///   proxy. Redirects stay off whatever you set.
@@ -42,7 +43,7 @@ public struct IPWhoHTTPClientTransport: IPWhoTransport {
         configure(&configuration)
         // AsyncHTTPClient follows redirects unless it is told not to.
         configuration.redirectConfiguration = .disallow
-        client = HTTPClient(eventLoopGroupProvider: .singleton, configuration: configuration)
+        owned = OwnedClient(HTTPClient(eventLoopGroupProvider: .singleton, configuration: configuration))
     }
 
     public func get(url: String, headers: [String: String]) async throws -> IPWhoResponse {
@@ -51,12 +52,27 @@ public struct IPWhoHTTPClientTransport: IPWhoTransport {
             request.headers.add(name: name, value: value)
         }
         // The caller cancels sooner than this.
-        let response = try await client.execute(request, timeout: .hours(1))
+        let response = try await owned.client.execute(request, timeout: .hours(1))
         let body = try await response.body.collect(upTo: 1 << 20)
         return IPWhoResponse(status: Int(response.status.code), body: Data(body.readableBytesView))
     }
 
     public func shutdown() async throws {
-        try await client.shutdown()
+        try await owned.client.shutdown()
+    }
+}
+
+/// An HTTPClient released without being shut down stops the program in debug builds,
+/// so this one is shut down when the last copy of the transport goes.
+private final class OwnedClient: Sendable {
+    let client: HTTPClient
+
+    init(_ client: HTTPClient) {
+        self.client = client
+    }
+
+    deinit {
+        // Does nothing but report an error to the closure if it is already shut down.
+        client.shutdown { _ in }
     }
 }

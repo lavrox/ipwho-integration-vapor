@@ -50,6 +50,8 @@ public struct IPWhoMiddleware: AsyncMiddleware {
     public init(_ application: Application, configure: (inout IPWhoConfiguration) -> Void = { _ in }) throws {
         var configuration = IPWhoConfiguration()
         configure(&configuration)
+        // Held from here, so it is shut down even if a setting below is refused.
+        let given = configuration.transport.map { ClosedOnRelease($0) }
 
         let key = configuration.apiKey?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if key.isEmpty {
@@ -74,7 +76,7 @@ public struct IPWhoMiddleware: AsyncMiddleware {
             throw IPWhoConfigurationError(description: "ipwho: trustedProxies must be 0 or more")
         }
 
-        let transport = configuration.transport ?? IPWhoHTTPClientTransport()
+        let transport = given ?? ClosedOnRelease(IPWhoHTTPClientTransport())
         let logger = application.logger
         let onError: @Sendable (IPWhoError) async throws -> Void
         if let hook = configuration.onError {
@@ -88,7 +90,6 @@ public struct IPWhoMiddleware: AsyncMiddleware {
         trustedProxies = configuration.trustedProxies
         getIP = configuration.getIP
         skip = configuration.skip
-        application.lifecycle.use(TransportShutdown(transport: transport))
     }
 
     public func respond(to request: Request, chainingTo next: any AsyncResponder) async throws -> Response {
@@ -140,21 +141,24 @@ public struct IPWhoMiddleware: AsyncMiddleware {
     }
 }
 
-private struct TransportShutdown: LifecycleHandler {
-    let transport: any IPWhoTransport
+/// Shuts the transport down once nothing holds the middleware any more. A lifecycle
+/// handler would be too early: Vapor runs those while the server is still answering,
+/// and new visitors would get no country.
+private final class ClosedOnRelease: IPWhoTransport {
+    private let transport: any IPWhoTransport
 
-    func shutdownAsync(_ application: Application) async {
-        do {
-            try await transport.shutdown()
-        } catch {
-            application.logger.debug("ipwho: the HTTP client did not shut down cleanly")
-        }
+    init(_ transport: any IPWhoTransport) {
+        self.transport = transport
     }
 
-    // For applications that still call the blocking shutdown().
-    func shutdown(_ application: Application) {
-        if let transport = transport as? IPWhoHTTPClientTransport {
-            try? transport.client.syncShutdown()
+    func get(url: String, headers: [String: String]) async throws -> IPWhoResponse {
+        try await transport.get(url: url, headers: headers)
+    }
+
+    deinit {
+        let transport = self.transport
+        Task.detached {
+            try? await transport.shutdown()
         }
     }
 }

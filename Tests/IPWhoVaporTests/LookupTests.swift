@@ -404,6 +404,72 @@ struct LookupTests {
         try await app.asyncShutdown()
     }
 
+    @Test func theTransportStaysOpenUntilTheServerHasStopped() async throws {
+        struct AtShutdown: LifecycleHandler {
+            let work: @Sendable (Application) async -> Void
+            func shutdownAsync(_ application: Application) async { await work(application) }
+        }
+        let api = FakeAPI()
+        let port = Box<Int>()
+        let seen = Box<String>()
+        let client = HTTPClient(eventLoopGroupProvider: .singleton)
+        let app = try await Application.make(.testing)
+        // Registered first, so it runs after anything registered later, with the
+        // server still answering.
+        app.lifecycle.use(
+            AtShutdown { application in
+                let server = TestServer(port: port.values.first ?? 0, client: client)
+                let info = try? await server.info("91.0.0.1")
+                let state = api.isShutDown ? "shut down" : "open"
+                seen.add("\(info?.countryCode ?? "no country"), transport \(state)")
+                await application.server.shutdown()
+            })
+        try addLookup(app, api)
+        addShowRoutes(app)
+        try await app.asyncBoot()
+        try await app.server.start(address: .hostname("127.0.0.1", port: 0))
+        port.add(app.http.server.shared.localAddress?.port ?? 0)
+        try await app.asyncShutdown()
+        #expect(seen.values == ["DE, transport open"])
+        try await eventually { api.isShutDown }
+        try await client.shutdown()
+    }
+
+    @Test func theTransportIsShutDownAfterTheBlockingShutdownToo() throws {
+        let api = FakeAPI()
+        let app = Application(.testing)
+        try addLookup(app, api)
+        app.shutdown()
+        for _ in 0..<300 where !api.isShutDown {
+            Thread.sleep(forTimeInterval: 0.01)
+        }
+        #expect(api.isShutDown)
+    }
+
+    @Test func aSetupMistakeWithATransportStillGivesTheMessage() async throws {
+        let app = try await Application.make(.testing)
+        let api = FakeAPI()
+        // The real transport: its client must be shut down, or a debug build stops
+        // before anyone reads the message.
+        let transports: [@Sendable () -> any IPWhoTransport] = [
+            { IPWhoHTTPClientTransport { $0.proxy = .server(host: "127.0.0.1", port: 3128) } },
+            { api },
+        ]
+        for transport in transports {
+            do {
+                _ = try IPWhoMiddleware(app) {
+                    $0.apiKey = ""
+                    $0.transport = transport()
+                }
+                Issue.record("accepted")
+            } catch let error as IPWhoConfigurationError {
+                #expect(error.description.contains("IPWHO_API_KEY"))
+            }
+        }
+        try await eventually { api.isShutDown }
+        try await app.asyncShutdown()
+    }
+
     @Test func anApplicationsOwnTestSuiteRunsWithoutCallingTheAPI() async throws {
         let app = try await Application.make(.testing)
         app.middleware.use(try IPWhoMiddleware(app) { $0.apiKey = "test" })
