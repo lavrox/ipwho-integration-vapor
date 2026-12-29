@@ -148,17 +148,20 @@ struct LookupTests {
                 ("[::ffff:91.0.0.6]:443", "91.0.0.6"),
             ]
             for (sent, ip) in cases {
-                #expect(try await server.info(sent).ip == ip, "\(sent)")
+                let answer1 = try await server.info(sent)
+                #expect(answer1.ip == ip, "\(sent)")
             }
             #expect(api.calls.count == cases.count)  // one each: they are different visitors
-            #expect(try await server.info("::ffff:a00:1").error == "no_public_ip")  // 10.0.0.1
+            let answer2 = try await server.info("::ffff:a00:1")  // 10.0.0.1
+            #expect(answer2.error == "no_public_ip")
         }
     }
 
     @Test func ipv6AddressesInOneSlash64ShareALookup() async throws {
         let api = FakeAPI()
         try await withServer(shows(api)) { server in
-            #expect(try await server.info("2a02:8100:1:2::1").ip == "2a02:8100:1:2::1")
+            let answer3 = try await server.info("2a02:8100:1:2::1")
+            #expect(answer3.ip == "2a02:8100:1:2::1")
             let second = try await server.info("2a02:8100:0001:0002:ffff:ffff:ffff:ffff")
             #expect(second.ip == "2a02:8100:0001:0002:ffff:ffff:ffff:ffff")
             #expect(second.countryCode == "DE")
@@ -182,18 +185,21 @@ struct LookupTests {
     @Test func countsTrustedProxiesFromTheRightOfEveryLine() async throws {
         let api = FakeAPI()
         try await withServer(shows(api)) { server in
-            #expect(try await server.info("8.8.4.4, 91.0.0.1").ip == "91.0.0.1")
+            let answer4 = try await server.info("8.8.4.4, 91.0.0.1")
+            #expect(answer4.ip == "91.0.0.1")
             // A second header line, as some proxies add: the last line counts.
             let twoLines = try await server.get("8.8.4.4", headers: [("X-Forwarded-For", "91.0.0.2")])
             #expect(twoLines.body.contains("91.0.0.2"))
             #expect(!twoLines.body.contains("8.8.4.4"))
         }
         try await withServer(shows(api) { $0.trustedProxies = 2 }) { server in
-            #expect(try await server.info("8.8.4.4, 91.0.0.3, 10.0.0.1").ip == "91.0.0.3")
+            let answer5 = try await server.info("8.8.4.4, 91.0.0.3, 10.0.0.1")
+            #expect(answer5.ip == "91.0.0.3")
             let twoLines = try await server.get("8.8.4.4, 91.0.0.4", headers: [("X-Forwarded-For", "10.0.0.1")])
             #expect(twoLines.body.contains("91.0.0.4"))
             // Fewer entries than proxies: nothing the visitor wrote is used.
-            #expect(try await server.info("91.0.0.5").error == "no_public_ip")
+            let answer6 = try await server.info("91.0.0.5")
+            #expect(answer6.error == "no_public_ip")
         }
     }
 
@@ -203,7 +209,8 @@ struct LookupTests {
             try addLookup(app, api) { $0.skip = { $0.route?.path.string == "health" } }
             app.get("health") { req -> IPWhoInfo in req.ipwho ?? .unanswered("not_run") }
         }) { server in
-            #expect(try await server.info("91.0.0.1", "/health").error == "skipped")
+            let answer7 = try await server.info("91.0.0.1", "/health")
+            #expect(answer7.error == "skipped")
             #expect(api.calls.isEmpty)
         }
     }
@@ -212,7 +219,8 @@ struct LookupTests {
         try await withServer(shows(FakeAPI()) { $0.getIP = { $0.headers.first(name: "x-real") } }) { server in
             let chosen = try await server.get("91.0.0.1", headers: [("x-real", "91.0.0.9")])
             #expect(chosen.body.contains("91.0.0.9"))
-            #expect(try await server.info("91.0.0.1").error == "no_public_ip")
+            let answer8 = try await server.info("91.0.0.1")
+            #expect(answer8.error == "no_public_ip")
         }
     }
 
@@ -242,10 +250,12 @@ struct LookupTests {
     @Test func aThrowingTransportIsANetworkErrorOrATimeout() async throws {
         struct Broken: Error {}
         try await withServer(shows(FakeAPI { _, _ in throw Broken() })) { server in
-            #expect(try await server.info("91.0.0.1").error == "network_error")
+            let answer9 = try await server.info("91.0.0.1")
+            #expect(answer9.error == "network_error")
         }
         try await withServer(shows(FakeAPI { _, _ in throw HTTPClientError.readTimeout })) { server in
-            #expect(try await server.info("91.0.0.1").error == "timeout")
+            let answer10 = try await server.info("91.0.0.1")
+            #expect(answer10.error == "timeout")
         }
     }
 
@@ -255,7 +265,8 @@ struct LookupTests {
             return germanyReply()
         }
         try await withServer(shows(api) { $0.timeout = .milliseconds(100) }) { server in
-            #expect(try await server.info("91.0.0.1").error == "timeout")
+            let answer11 = try await server.info("91.0.0.1")
+            #expect(answer11.error == "timeout")
         }
     }
 
@@ -266,7 +277,8 @@ struct LookupTests {
             return germanyReply()
         }
         try await withServer(shows(api) { $0.timeout = .milliseconds(100) }) { server in
-            #expect(try await server.info("91.0.0.1").error == "timeout")
+            let answer12 = try await server.info("91.0.0.1")
+            #expect(answer12.error == "timeout")
             await gate.open()
         }
     }
@@ -276,7 +288,8 @@ struct LookupTests {
         let api = FakeAPI { _, _ in refusal(status, "rate_limit_exceeded") }
         try await withServer(shows(api)) { server in
             _ = try await server.info("91.0.0.1")
-            #expect(try await server.info("91.0.0.2").error == "rate_limit_exceeded")
+            let answer13 = try await server.info("91.0.0.2")
+            #expect(answer13.error == "rate_limit_exceeded")
             #expect(api.calls.count == 1)
         }
     }
@@ -286,7 +299,8 @@ struct LookupTests {
         try await withServer(shows(api)) { server in
             _ = try await server.info("91.0.0.1")
             try await Task.sleep(for: .milliseconds(1100))
-            #expect(try await server.info("91.0.0.1").countryCode == "DE")
+            let answer14 = try await server.info("91.0.0.1")
+            #expect(answer14.countryCode == "DE")
         }
     }
 
@@ -301,7 +315,8 @@ struct LookupTests {
             async let second = server.info("91.0.0.2")
             _ = try await [first, second]
             try await Task.sleep(for: .milliseconds(1100))
-            #expect(try await server.info("91.0.0.3").error == "rate_limit_exceeded")
+            let answer15 = try await server.info("91.0.0.3")
+            #expect(answer15.error == "rate_limit_exceeded")
             #expect(api.calls.count == 2)
         }
     }
@@ -311,7 +326,8 @@ struct LookupTests {
         let api = FakeAPI { n, _ in n == 1 ? germanyReply() : refusal(status, "rate_limit_exceeded") }
         try await withServer(shows(api) { $0.cacheTTL = .zero }) { server in
             for _ in 0..<3 {
-                #expect(try await server.info("91.0.0.1").countryCode == "DE")
+                let answer16 = try await server.info("91.0.0.1")
+                #expect(answer16.countryCode == "DE")
             }
         }
     }
@@ -337,8 +353,10 @@ struct LookupTests {
         for hook in hooks {
             try await withServer(shows(FakeAPI { _, _ in reply(500) }) { $0.onError = hook }) { server in
                 let started = ContinuousClock.now
-                #expect(try await server.info("91.0.0.1").error == "http_500")
-                #expect(try await server.info("91.0.0.2").error == "http_500")
+                let answer17 = try await server.info("91.0.0.1")
+                #expect(answer17.error == "http_500")
+                let answer18 = try await server.info("91.0.0.2")
+                #expect(answer18.error == "http_500")
                 #expect(ContinuousClock.now - started < .seconds(5))
             }
         }
@@ -418,11 +436,13 @@ struct LookupTests {
         }
         #expect(first.allSatisfy { $0 == "timeout" })
         // They timed out but the transport has not returned, so no more are started.
-        #expect(await client.lookup(PublicIP("91.0.1.1")!).error == "network_error")
+        let answer19 = await client.lookup(PublicIP("91.0.1.1")!)
+        #expect(answer19.error == "network_error")
         #expect(api.calls.count == IPWhoClient.maxInFlight)
         await gate.open()
         try await Task.sleep(for: .milliseconds(300))
-        #expect(await client.lookup(PublicIP("91.0.1.2")!).countryCode == "DE")
+        let answer20 = await client.lookup(PublicIP("91.0.1.2")!)
+        #expect(answer20.countryCode == "DE")
     }
 }
 
@@ -475,7 +495,8 @@ struct TransportTests {
                 key: "k", timeout: .milliseconds(200), cacheTTL: .zero, maxEntries: 10,
                 transport: Rerouted(transport: transport, url: "\(base)/slow"), onError: { _ in })
             let started = ContinuousClock.now
-            #expect(await client.lookup(PublicIP("91.0.0.1")!).error == "timeout")
+            let answer21 = await client.lookup(PublicIP("91.0.0.1")!)
+            #expect(answer21.error == "timeout")
             #expect(ContinuousClock.now - started < .seconds(2))
         }
         try await transport.shutdown()

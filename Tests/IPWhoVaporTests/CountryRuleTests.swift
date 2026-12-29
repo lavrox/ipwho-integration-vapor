@@ -33,24 +33,29 @@ struct CountryRuleTests {
             #expect(refused.status == 403)
             #expect(refused.headers.first(name: "cache-control") == "private, no-store")
             #expect(refused.body == "Sorry, this is not available in your country.")
-            #expect(try await server.get(de, "/open").status == 200)
+            let answer1 = try await server.get(de, "/open")
+            #expect(answer1.status == 200)
         }
         try await withServer(guarded(try IPWhoCountryRule(block: ["FR"]))) { server in
-            #expect(try await server.get(de, "/guarded").status == 200)
+            let answer2 = try await server.get(de, "/guarded")
+            #expect(answer2.status == 200)
         }
         try await withServer(
             guarded(try IPWhoCountryRule(block: ["DE"], status: .unavailableForLegalReasons))
         ) { server in
-            #expect(try await server.get(de, "/guarded").status == 451)
+            let answer3 = try await server.get(de, "/guarded")
+            #expect(answer3.status == 451)
         }
     }
 
     @Test func allowLetsThroughOnlyTheListedCountries() async throws {
         try await withServer(guarded(try IPWhoCountryRule(allow: ["DE", "FR"]))) { server in
-            #expect(try await server.get(de, "/guarded").status == 200)
+            let answer4 = try await server.get(de, "/guarded")
+            #expect(answer4.status == 200)
         }
         try await withServer(guarded(try IPWhoCountryRule(allow: ["AU"]))) { server in
-            #expect(try await server.get(de, "/guarded").status == 403)
+            let answer5 = try await server.get(de, "/guarded")
+            #expect(answer5.status == 403)
         }
     }
 
@@ -58,12 +63,15 @@ struct CountryRuleTests {
         let down = FakeAPI { _, _ in reply(500) }
         for rule in try [IPWhoCountryRule(allow: ["AU"]), IPWhoCountryRule(block: ["DE"])] {
             try await withServer(guarded(rule, api: down)) { server in
-                #expect(try await server.get(de, "/guarded").status == 200)
+                let answer6 = try await server.get(de, "/guarded")
+                #expect(answer6.status == 200)
             }
         }
         try await withServer(guarded(try IPWhoCountryRule(block: ["DE"], blockUnknown: true), api: down)) { server in
-            #expect(try await server.get(de, "/guarded").status == 403)
-            #expect(try await server.get(nil, "/guarded").status == 403)
+            let answer7 = try await server.get(de, "/guarded")
+            #expect(answer7.status == 403)
+            let answer8 = try await server.get(nil, "/guarded")
+            #expect(answer8.status == 403)
         }
     }
 
@@ -81,7 +89,8 @@ struct CountryRuleTests {
             #expect(redirected.status == 303)
             #expect(redirected.headers.first(name: "location") == "/sorry")
             #expect(redirected.headers.first(name: "cache-control") == "private, no-store")
-            #expect(try await server.get(de, "/broken").status == 500)
+            let answer9 = try await server.get(de, "/broken")
+            #expect(answer9.status == 500)
             #expect(runs.count == 0)
         }
     }
@@ -98,7 +107,8 @@ struct CountryRuleTests {
             page(books, ":id", runs: runs)
         }) { server in
             for path in ["/shop", "/shop/books", "/shop/books/1"] {
-                #expect(try await server.get(de, path).status == 403, "\(path)")
+                let answer10 = try await server.get(de, path)
+                #expect(answer10.status == 403, "\(path)")
             }
             #expect(runs.count == 0)
         }
@@ -115,14 +125,18 @@ struct CountryRuleTests {
         }) { server in
             let spellings = ["/shop", "/shop/", "//shop", "/SHOP", "/shop?x=1", "/shop/cart", "/shop//cart", "/Shop/Cart"]
             for path in spellings {
-                #expect(try await server.get(de, path).status == 403, "\(path)")
-                #expect(try await server.get(unknown, path).status == 200, "\(path) reaches the page")
+                let answer11 = try await server.get(de, path)
+                #expect(answer11.status == 403, "\(path)")
+                let answer12 = try await server.get(unknown, path)
+                #expect(answer12.status == 200, "\(path) reaches the page")
             }
             let before = runs.count
-            #expect(try await server.get(de, "/shop", method: .HEAD).status == 403)
+            let answer13 = try await server.get(de, "/shop", method: .HEAD)
+            #expect(answer13.status == 403)
             // Whatever Vapor makes of percent-encoding, it never gives the page away.
             for path in ["/%73hop", "/shop/c%61rt", "/shop%2Fcart"] {
-                #expect(try await server.get(de, path).status != 200, "\(path)")
+                let answer14 = try await server.get(de, path)
+                #expect(answer14.status != 200, "\(path)")
             }
             #expect(runs.count == before)
         }
@@ -134,7 +148,8 @@ struct CountryRuleTests {
         try await withServer({ app in
             page(app.grouped(rule), "shop", runs: runs)
         }) { server in
-            #expect(try await server.get(de, "/shop").status == 500)
+            let answer15 = try await server.get(de, "/shop")
+            #expect(answer15.status == 500)
         }
         // Added to the application before the lookup.
         try await withServer({ app in
@@ -142,7 +157,8 @@ struct CountryRuleTests {
             try addLookup(app, FakeAPI())
             page(app, "shop", runs: runs)
         }) { server in
-            #expect(try await server.get(de, "/shop").status == 500)
+            let answer16 = try await server.get(de, "/shop")
+            #expect(answer16.status == 500)
         }
         #expect(runs.count == 0)
     }
@@ -153,9 +169,12 @@ struct CountryRuleTests {
             app.middleware.use(try IPWhoCountryRule(block: ["DE"]))
             page(app)
         }) { server in
-            #expect(try await server.get(de, "/").status == 403)
-            #expect(try await server.get(de, "/nothing-here").status == 403)
-            #expect(try await server.get(unknown, "/").status == 200)
+            let answer17 = try await server.get(de, "/")
+            #expect(answer17.status == 403)
+            let answer18 = try await server.get(de, "/nothing-here")
+            #expect(answer18.status == 403)
+            let answer19 = try await server.get(unknown, "/")
+            #expect(answer19.status == 200)
         }
     }
 
@@ -172,8 +191,10 @@ struct CountryRuleTests {
             page(app.grouped(rule).grouped(Login()), "rule-first")
             page(app.grouped(Login()).grouped(rule), "login-first")
         }) { server in
-            #expect(try await server.get(de, "/rule-first").status == 403)
-            #expect(try await server.get(de, "/login-first").status == 401)
+            let answer20 = try await server.get(de, "/rule-first")
+            #expect(answer20.status == 403)
+            let answer21 = try await server.get(de, "/login-first")
+            #expect(answer21.status == 401)
         }
     }
 
@@ -191,16 +212,20 @@ struct CountryRuleTests {
             app.middleware.use(FileMiddleware(publicDirectory: directory.path + "/"))
             page(app.grouped("shop").grouped(rule))
         }) { server in
-            #expect(try await server.get(de, "/shop").status == 403)
-            #expect(try await server.get(de, "/shop/hello.txt").body == "hello\n")
+            let answer22 = try await server.get(de, "/shop")
+            #expect(answer22.status == 403)
+            let answer23 = try await server.get(de, "/shop/hello.txt")
+            #expect(answer23.body == "hello\n")
         }
         try await withServer({ app in
             try addLookup(app, FakeAPI())
             app.middleware.use(rule)
             app.middleware.use(FileMiddleware(publicDirectory: directory.path + "/"))
         }) { server in
-            #expect(try await server.get(de, "/shop/hello.txt").status == 403)
-            #expect(try await server.get(unknown, "/shop/hello.txt").body == "hello\n")
+            let answer24 = try await server.get(de, "/shop/hello.txt")
+            #expect(answer24.status == 403)
+            let answer25 = try await server.get(unknown, "/shop/hello.txt")
+            #expect(answer25.body == "hello\n")
         }
     }
 
