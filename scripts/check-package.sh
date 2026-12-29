@@ -5,9 +5,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# The same build folder as the tests, so Vapor is not compiled twice.
-swift build --package-path example --scratch-path .build
-binary="$(swift build --package-path example --scratch-path .build --show-bin-path)/Example"
+# Its own folder inside .build, so CI caches it too and it and the tests don't
+# rebuild over each other.
+swift build --package-path example --scratch-path .build/example
+binary="$(swift build --package-path example --scratch-path .build/example --show-bin-path)/Example"
 
 log=$(mktemp)
 IPWHO_API_KEY=not-a-real-key "$binary" serve --hostname 127.0.0.1 --port 38123 >"$log" 2>&1 &
