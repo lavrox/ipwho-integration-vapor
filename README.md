@@ -2,7 +2,7 @@
 
 IP geolocation middleware for [Vapor](https://vapor.codes), using the [IPWho.org](https://www.ipwho.org) IP geolocation API. Add one middleware and each request carries the visitor's country, currency, time zone and VPN and Tor flags. Block or allow countries on any route group with one more.
 
-Vapor 4. CI tests Swift 6.2 and 6.4 on Linux. It needs nothing beyond Vapor and the packages Vapor already uses.
+Needs Vapor 4.122 or later (not Vapor 5). CI tests Vapor 4.122 with Swift 6.2 and 6.4 on Linux. It needs nothing beyond Vapor and the packages Vapor already uses.
 
 ## Install
 
